@@ -823,10 +823,16 @@ loadAiConfig();
 const sentAiMessageIds = new Set();
 const aiChatHistory = new Map();
 const aiLogs = [];
+const webhookDebugLogs = [];
 
 function pushAiLog(entry) {
   aiLogs.unshift({ time: new Date().toISOString(), ...entry });
   if (aiLogs.length > 30) aiLogs.length = 30;
+}
+
+function pushWebhookDebug(entry) {
+  webhookDebugLogs.unshift({ time: new Date().toISOString(), ...entry });
+  if (webhookDebugLogs.length > 20) webhookDebugLogs.length = 20;
 }
 
 function trackSentAiMessageId(id) {
@@ -964,26 +970,58 @@ function sendWhatsAppText(instanceName, remoteJid, text) {
 }
 
 async function processAiWebhookPayload(payload) {
-  if (!aiConfig.enabled || !aiConfig.apiKey || !aiConfig.triggerSymbol) return;
   const event = String(payload?.event || '').toLowerCase();
-  if (event !== 'messages.upsert' && event !== 'messages_upsert') return;
-
   const instanceName = payload?.instance || 'hl';
-  const items = Array.isArray(payload?.data) ? payload.data : (payload?.data ? [payload.data] : []);
+
+  if (event !== 'messages.upsert' && event !== 'messages_upsert') {
+    return;
+  }
+
+  if (!aiConfig.enabled || !aiConfig.apiKey || !aiConfig.triggerSymbol) {
+    pushWebhookDebug({ event, instance: instanceName, skipped: 'ai_disabled_or_missing_config' });
+    return;
+  }
+
+  const rawData = payload?.data?.messages || payload?.data;
+  const items = Array.isArray(rawData) ? rawData : (rawData ? [rawData] : []);
 
   for (const item of items) {
     const key = item?.key;
-    if (!key || !key.remoteJid) continue;
+    if (!key || !key.remoteJid) {
+      pushWebhookDebug({ event, instance: instanceName, skipped: 'missing_key_or_remoteJid' });
+      continue;
+    }
     if (key.remoteJid === 'status@broadcast') continue;
-    if (sentAiMessageIds.has(key.id)) continue;
-    if (key.fromMe && !aiConfig.allowSelfTrigger) continue;
-    if (aiConfig.ignoreGroups && key.remoteJid.endsWith('@g.us')) continue;
+    if (sentAiMessageIds.has(key.id)) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, skipped: 'own_ai_reply' });
+      continue;
+    }
+    if (key.fromMe && !aiConfig.allowSelfTrigger) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, fromMe: true, skipped: 'fromMe_disabled' });
+      continue;
+    }
+    if (aiConfig.ignoreGroups && key.remoteJid.endsWith('@g.us')) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, skipped: 'group_ignored' });
+      continue;
+    }
 
     const rawText = extractMessageText(item.message).trim();
-    if (!rawText || !rawText.startsWith(aiConfig.triggerSymbol)) continue;
+    if (!rawText) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, fromMe: !!key.fromMe, skipped: 'empty_text', msgKeys: item.message ? Object.keys(item.message) : [] });
+      continue;
+    }
+    if (!rawText.startsWith(aiConfig.triggerSymbol)) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, fromMe: !!key.fromMe, textPreview: rawText.slice(0, 40), skipped: 'no_trigger_symbol' });
+      continue;
+    }
 
     const userPrompt = rawText.slice(aiConfig.triggerSymbol.length).trim();
-    if (!userPrompt) continue;
+    if (!userPrompt) {
+      pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, skipped: 'empty_prompt_after_symbol' });
+      continue;
+    }
+
+    pushWebhookDebug({ event, instance: instanceName, remoteJid: key.remoteJid, fromMe: !!key.fromMe, textPreview: rawText.slice(0, 40), skipped: null });
 
     const historyKey = `${instanceName}:${key.remoteJid}`;
     const history = aiChatHistory.get(historyKey) || [];
@@ -1101,7 +1139,7 @@ const server = http.createServer((req, res) => {
   // 2c. Gemini AI Configuration & Test API Routes
   if (normPath === '/ai/config' && req.method === 'GET') {
     if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
-    return sendJson(res, 200, { config: aiConfig, logs: aiLogs });
+    return sendJson(res, 200, { config: aiConfig, logs: aiLogs, webhookDebug: webhookDebugLogs });
   }
 
   if (normPath === '/ai/config' && req.method === 'POST') {
