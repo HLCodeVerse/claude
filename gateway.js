@@ -328,6 +328,85 @@ function ensureInstanceSettings(instanceName) {
   }, (res) => { res.resume(); });
   req.on('error', () => {});
   req.end(settingsPayload);
+  ensureInstanceWebhook(instanceName);
+}
+
+// Ensures an instance has a webhook configured so Gemini AI receives MESSAGES_UPSERT events
+function ensureInstanceWebhook(instanceName) {
+  if (!instanceName) return;
+  const aiWebhookUrl = `http://127.0.0.1:${EXTERNAL_PORT}/internal/ai-webhook`;
+
+  const findReq = http.request({
+    hostname: INTERNAL_HOST,
+    port: INTERNAL_PORT,
+    path: `/webhook/find/${encodeURIComponent(instanceName)}`,
+    method: 'GET',
+    headers: { 'apikey': GLOBAL_API_KEY }
+  }, (res) => {
+    let data = '';
+    res.on('data', chunk => { data += chunk; });
+    res.on('end', () => {
+      let existing = null;
+      try { existing = JSON.parse(data); } catch {}
+      if (existing && existing.enabled && existing.url) {
+        return; // Already has an active webhook configured
+      }
+      const webhookPayload = JSON.stringify({
+        webhook: {
+          enabled: true,
+          url: aiWebhookUrl,
+          byEvents: false,
+          base64: false,
+          events: ['MESSAGES_UPSERT']
+        }
+      });
+      const setReq = http.request({
+        hostname: INTERNAL_HOST,
+        port: INTERNAL_PORT,
+        path: `/webhook/set/${encodeURIComponent(instanceName)}`,
+        method: 'POST',
+        headers: {
+          'apikey': GLOBAL_API_KEY,
+          'content-type': 'application/json',
+          'content-length': Buffer.byteLength(webhookPayload)
+        }
+      }, (sRes) => {
+        sRes.resume();
+        console.log(`[Gateway AI] Auto-configured webhook for instance "${instanceName}" -> ${aiWebhookUrl} (HTTP ${sRes.statusCode})`);
+      });
+      setReq.on('error', () => {});
+      setReq.end(webhookPayload);
+    });
+  });
+  findReq.on('error', () => {});
+  findReq.end();
+}
+
+// Discovers all instances and ensures each has a webhook configured
+function ensureAllInstanceWebhooks() {
+  const req = http.request({
+    hostname: INTERNAL_HOST,
+    port: INTERNAL_PORT,
+    path: '/instance/fetchInstances',
+    method: 'GET',
+    headers: { 'apikey': GLOBAL_API_KEY }
+  }, (res) => {
+    let data = '';
+    res.on('data', chunk => { data += chunk; });
+    res.on('end', () => {
+      try {
+        const list = JSON.parse(data);
+        if (Array.isArray(list)) {
+          for (const item of list) {
+            const name = item?.name || item?.instance?.instanceName || item?.instanceName;
+            if (name) ensureInstanceWebhook(name);
+          }
+        }
+      } catch {}
+    });
+  });
+  req.on('error', () => {});
+  req.end();
 }
 
 // Tracks instances that user deliberately disconnected/unlinked to prevent keepalive loop collisions
@@ -451,6 +530,7 @@ function initAutoRevivePoller() {
         ensureInstanceOnline('hl', (ok) => {
           console.log(`[Gateway Auto-Revive] Instance "hl" initialization complete (success: ${ok}).`);
         });
+        ensureAllInstanceWebhooks();
       }
     });
     healthReq.on('error', () => {});
@@ -1039,6 +1119,7 @@ const server = http.createServer((req, res) => {
           aiConfig.maxHistoryMessages = Math.max(0, Math.min(50, parseInt(body.maxHistoryMessages, 10) || 0));
         }
         saveAiConfig();
+        ensureAllInstanceWebhooks();
         sendJson(res, 200, { ok: true, config: aiConfig });
       })
       .catch((err) => sendJson(res, 400, { error: err.message }));
