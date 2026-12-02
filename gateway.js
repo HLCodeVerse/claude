@@ -708,7 +708,7 @@ const AI_CONFIG_PATH = process.env.AI_CONFIG_PATH || (
 let aiConfig = {
   enabled: true,
   apiKey: process.env.GEMINI_API_KEY || '',
-  model: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+  model: process.env.GEMINI_MODEL || 'gemini-3.5-flash-lite',
   triggerSymbol: process.env.AI_TRIGGER_SYMBOL || '!',
   persona: process.env.AI_PERSONA || 'You are a helpful, friendly WhatsApp assistant. Keep your replies concise, natural, and conversational.',
   allowSelfTrigger: false,
@@ -786,7 +786,7 @@ function extractMessageText(msg) {
 function callGemini(promptText, historyArray = [], override = {}) {
   return new Promise((resolve, reject) => {
     const apiKey = (override.apiKey !== undefined ? override.apiKey : aiConfig.apiKey || '').trim();
-    const model = (override.model !== undefined ? override.model : aiConfig.model || 'gemini-flash-latest').trim();
+    const model = (override.model !== undefined ? override.model : aiConfig.model || 'gemini-3.5-flash-lite').trim();
     const persona = (override.persona !== undefined ? override.persona : aiConfig.persona || '').trim();
 
     if (!apiKey) {
