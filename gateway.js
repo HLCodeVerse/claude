@@ -303,14 +303,14 @@ function cleanMediaPayload(rawBody) {
 // Global API key from environment
 const GLOBAL_API_KEY = process.env.AUTHENTICATION_API_KEY || 'evol_whatsapp_api_secret_key_2026';
 
-// Sets instance settings (alwaysOnline: true, syncFullHistory: true) so connection stays open forever
+// Sets instance settings (alwaysOnline: false so phone notifications work, syncFullHistory: true)
 function ensureInstanceSettings(instanceName) {
   if (!instanceName) return;
   const settingsPayload = JSON.stringify({
     rejectCall: false,
     msgCall: '',
     groupsIgnore: false,
-    alwaysOnline: true,
+    alwaysOnline: false,
     readMessages: false,
     readStatus: false,
     syncFullHistory: true
@@ -370,7 +370,7 @@ function ensureInstanceOnline(instanceName, callback) {
           integration: 'WHATSAPP-BAILEYS',
           syncFullHistory: true,
           groupsIgnore: false,
-          alwaysOnline: true
+          alwaysOnline: false
         });
         const createReq = http.request({
           hostname: INTERNAL_HOST,
@@ -696,6 +696,283 @@ function proxyHttpRequest(req, res) {
   }
 }
 
+// ==============================================================================
+// GEMINI AI AUTO-REPLY & PERSONA ENGINE
+// ==============================================================================
+const AI_CONFIG_PATH = process.env.AI_CONFIG_PATH || (
+  fs.existsSync('/evolution/instances')
+    ? '/evolution/instances/ai-config.json'
+    : path.join(__dirname, 'ai-config.json')
+);
+
+let aiConfig = {
+  enabled: true,
+  apiKey: process.env.GEMINI_API_KEY || '',
+  model: process.env.GEMINI_MODEL || 'gemini-flash-latest',
+  triggerSymbol: process.env.AI_TRIGGER_SYMBOL || '!',
+  persona: process.env.AI_PERSONA || 'You are a helpful, friendly WhatsApp assistant. Keep your replies concise, natural, and conversational.',
+  allowSelfTrigger: false,
+  ignoreGroups: false,
+  maxHistoryMessages: 10
+};
+
+function loadAiConfig() {
+  try {
+    if (fs.existsSync(AI_CONFIG_PATH)) {
+      const saved = JSON.parse(fs.readFileSync(AI_CONFIG_PATH, 'utf8'));
+      if (saved && typeof saved === 'object') {
+        aiConfig = { ...aiConfig, ...saved };
+      }
+      console.log(`[Gateway AI] Loaded AI config from ${AI_CONFIG_PATH} (enabled=${aiConfig.enabled}, symbol="${aiConfig.triggerSymbol}")`);
+    }
+  } catch (err) {
+    console.error('[Gateway AI] Failed to load AI config:', err.message);
+  }
+}
+
+function saveAiConfig() {
+  try {
+    fs.writeFileSync(AI_CONFIG_PATH, JSON.stringify(aiConfig, null, 2), 'utf8');
+  } catch (err) {
+    console.error('[Gateway AI] Failed to save AI config:', err.message);
+  }
+}
+
+loadAiConfig();
+
+const sentAiMessageIds = new Set();
+const aiChatHistory = new Map();
+const aiLogs = [];
+
+function pushAiLog(entry) {
+  aiLogs.unshift({ time: new Date().toISOString(), ...entry });
+  if (aiLogs.length > 30) aiLogs.length = 30;
+}
+
+function trackSentAiMessageId(id) {
+  if (!id) return;
+  sentAiMessageIds.add(id);
+  setTimeout(() => sentAiMessageIds.delete(id), 5 * 60 * 1000).unref();
+  if (sentAiMessageIds.size > 500) {
+    const first = sentAiMessageIds.values().next().value;
+    sentAiMessageIds.delete(first);
+  }
+}
+
+function extractMessageText(msg) {
+  if (!msg || typeof msg !== 'object') return '';
+  if (typeof msg.conversation === 'string') return msg.conversation;
+  if (msg.extendedTextMessage && typeof msg.extendedTextMessage.text === 'string') {
+    return msg.extendedTextMessage.text;
+  }
+  if (msg.imageMessage && typeof msg.imageMessage.caption === 'string') {
+    return msg.imageMessage.caption;
+  }
+  if (msg.videoMessage && typeof msg.videoMessage.caption === 'string') {
+    return msg.videoMessage.caption;
+  }
+  if (msg.ephemeralMessage && msg.ephemeralMessage.message) {
+    return extractMessageText(msg.ephemeralMessage.message);
+  }
+  if (msg.viewOnceMessage && msg.viewOnceMessage.message) {
+    return extractMessageText(msg.viewOnceMessage.message);
+  }
+  if (msg.viewOnceMessageV2 && msg.viewOnceMessageV2.message) {
+    return extractMessageText(msg.viewOnceMessageV2.message);
+  }
+  return '';
+}
+
+function callGemini(promptText, historyArray = [], override = {}) {
+  return new Promise((resolve, reject) => {
+    const apiKey = (override.apiKey !== undefined ? override.apiKey : aiConfig.apiKey || '').trim();
+    const model = (override.model !== undefined ? override.model : aiConfig.model || 'gemini-flash-latest').trim();
+    const persona = (override.persona !== undefined ? override.persona : aiConfig.persona || '').trim();
+
+    if (!apiKey) {
+      return reject(new Error('Gemini API key is not configured.'));
+    }
+
+    const contents = [
+      ...historyArray,
+      { role: 'user', parts: [{ text: promptText }] }
+    ];
+
+    const payloadObj = { contents };
+    if (persona) {
+      payloadObj.systemInstruction = { parts: [{ text: persona }] };
+    }
+
+    const bodyStr = JSON.stringify(payloadObj);
+    const req = https.request({
+      hostname: 'generativelanguage.googleapis.com',
+      port: 443,
+      path: `/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-goog-api-key': apiKey,
+        'Content-Length': Buffer.byteLength(bodyStr)
+      }
+    }, (res) => {
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(data);
+          if (res.statusCode >= 400 || json.error) {
+            const msg = json?.error?.message || `Gemini API HTTP ${res.statusCode}`;
+            return reject(new Error(msg));
+          }
+          const parts = json?.candidates?.[0]?.content?.parts || [];
+          const reply = parts.map(p => p.text || '').join('').trim();
+          if (!reply) {
+            return reject(new Error('Gemini returned an empty response.'));
+          }
+          resolve({ reply, raw: json });
+        } catch (err) {
+          reject(new Error(`Invalid Gemini response: ${err.message}`));
+        }
+      });
+    });
+
+    req.on('error', (err) => reject(err));
+    req.setTimeout(30000, () => {
+      req.destroy(new Error('Gemini API request timed out.'));
+    });
+    req.end(bodyStr);
+  });
+}
+
+function sendWhatsAppText(instanceName, remoteJid, text) {
+  return new Promise((resolve, reject) => {
+    const payload = JSON.stringify({
+      number: remoteJid,
+      text: text
+    });
+    const req = http.request({
+      hostname: INTERNAL_HOST,
+      port: INTERNAL_PORT,
+      path: `/message/sendText/${encodeURIComponent(instanceName)}`,
+      method: 'POST',
+      headers: {
+        'apikey': GLOBAL_API_KEY,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(payload)
+      }
+    }, (res) => {
+      let data = '';
+      res.on('data', chunk => { data += chunk; });
+      res.on('end', () => {
+        try {
+          const json = JSON.parse(data);
+          const sentId = json?.key?.id;
+          if (sentId) trackSentAiMessageId(sentId);
+          if (res.statusCode >= 400) {
+            return reject(new Error(json?.message || `SendText HTTP ${res.statusCode}`));
+          }
+          resolve(json);
+        } catch {
+          if (res.statusCode >= 400) return reject(new Error(`SendText HTTP ${res.statusCode}`));
+          resolve({});
+        }
+      });
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+async function processAiWebhookPayload(payload) {
+  if (!aiConfig.enabled || !aiConfig.apiKey || !aiConfig.triggerSymbol) return;
+  const event = String(payload?.event || '').toLowerCase();
+  if (event !== 'messages.upsert' && event !== 'messages_upsert') return;
+
+  const instanceName = payload?.instance || 'hl';
+  const items = Array.isArray(payload?.data) ? payload.data : (payload?.data ? [payload.data] : []);
+
+  for (const item of items) {
+    const key = item?.key;
+    if (!key || !key.remoteJid) continue;
+    if (key.remoteJid === 'status@broadcast') continue;
+    if (sentAiMessageIds.has(key.id)) continue;
+    if (key.fromMe && !aiConfig.allowSelfTrigger) continue;
+    if (aiConfig.ignoreGroups && key.remoteJid.endsWith('@g.us')) continue;
+
+    const rawText = extractMessageText(item.message).trim();
+    if (!rawText || !rawText.startsWith(aiConfig.triggerSymbol)) continue;
+
+    const userPrompt = rawText.slice(aiConfig.triggerSymbol.length).trim();
+    if (!userPrompt) continue;
+
+    const historyKey = `${instanceName}:${key.remoteJid}`;
+    const history = aiChatHistory.get(historyKey) || [];
+    const maxItems = Math.max(0, Number(aiConfig.maxHistoryMessages) || 10) * 2;
+    const trimmedHistory = maxItems > 0 ? history.slice(-maxItems) : [];
+
+    try {
+      const { reply } = await callGemini(userPrompt, trimmedHistory);
+      if (maxItems > 0) {
+        const updated = [
+          ...trimmedHistory,
+          { role: 'user', parts: [{ text: userPrompt }] },
+          { role: 'model', parts: [{ text: reply }] }
+        ].slice(-maxItems);
+        aiChatHistory.set(historyKey, updated);
+      }
+      await sendWhatsAppText(instanceName, key.remoteJid, reply);
+      pushAiLog({
+        status: 'ok',
+        instance: instanceName,
+        from: key.remoteJid,
+        prompt: userPrompt,
+        reply: reply
+      });
+    } catch (err) {
+      console.error('[Gateway AI] Error handling message:', err.message);
+      pushAiLog({
+        status: 'error',
+        instance: instanceName,
+        from: key.remoteJid,
+        prompt: userPrompt,
+        error: err.message
+      });
+    }
+  }
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    req.on('data', c => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks).toString('utf8');
+      if (!raw) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch (err) {
+        reject(err);
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+function sendJson(res, statusCode, obj) {
+  const body = JSON.stringify(obj);
+  res.writeHead(statusCode, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(body),
+    'Cache-Control': 'no-cache'
+  });
+  res.end(body);
+}
+
+function isAuthorized(req) {
+  const provided = req.headers['apikey'] || req.headers['x-api-key'] || '';
+  return provided === GLOBAL_API_KEY;
+}
+
 // Create Main HTTP Server
 const server = http.createServer((req, res) => {
   const host = req.headers.host || 'localhost';
@@ -724,6 +1001,70 @@ const server = http.createServer((req, res) => {
     });
     res.end(payload);
     return;
+  }
+
+  // 2b. Internal AI Webhook Route (receives Evolution API global webhook events)
+  if (normPath === '/internal/ai-webhook' && req.method === 'POST') {
+    readJsonBody(req)
+      .then((payload) => {
+        sendJson(res, 200, { received: true });
+        processAiWebhookPayload(payload).catch((err) => {
+          console.error('[Gateway AI] Async webhook error:', err.message);
+        });
+      })
+      .catch((err) => {
+        sendJson(res, 400, { error: err.message });
+      });
+    return;
+  }
+
+  // 2c. Gemini AI Configuration & Test API Routes
+  if (normPath === '/ai/config' && req.method === 'GET') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    return sendJson(res, 200, { config: aiConfig, logs: aiLogs });
+  }
+
+  if (normPath === '/ai/config' && req.method === 'POST') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    readJsonBody(req)
+      .then((body) => {
+        if (typeof body.enabled === 'boolean') aiConfig.enabled = body.enabled;
+        if (typeof body.apiKey === 'string') aiConfig.apiKey = body.apiKey.trim();
+        if (typeof body.model === 'string' && body.model.trim()) aiConfig.model = body.model.trim();
+        if (typeof body.triggerSymbol === 'string') aiConfig.triggerSymbol = body.triggerSymbol;
+        if (typeof body.persona === 'string') aiConfig.persona = body.persona;
+        if (typeof body.allowSelfTrigger === 'boolean') aiConfig.allowSelfTrigger = body.allowSelfTrigger;
+        if (typeof body.ignoreGroups === 'boolean') aiConfig.ignoreGroups = body.ignoreGroups;
+        if (body.maxHistoryMessages !== undefined) {
+          aiConfig.maxHistoryMessages = Math.max(0, Math.min(50, parseInt(body.maxHistoryMessages, 10) || 0));
+        }
+        saveAiConfig();
+        sendJson(res, 200, { ok: true, config: aiConfig });
+      })
+      .catch((err) => sendJson(res, 400, { error: err.message }));
+    return;
+  }
+
+  if (normPath === '/ai/test' && req.method === 'POST') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    readJsonBody(req)
+      .then(async (body) => {
+        const prompt = (body.prompt || 'Explain how AI works in a few words').trim();
+        const { reply } = await callGemini(prompt, [], {
+          apiKey: body.apiKey,
+          model: body.model,
+          persona: body.persona
+        });
+        sendJson(res, 200, { ok: true, reply });
+      })
+      .catch((err) => sendJson(res, 500, { ok: false, error: err.message }));
+    return;
+  }
+
+  if (normPath === '/ai/clear-history' && req.method === 'POST') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    aiChatHistory.clear();
+    return sendJson(res, 200, { ok: true });
   }
 
   // 3. Root Route: /

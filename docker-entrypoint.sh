@@ -113,6 +113,12 @@ fi
 export CONFIG_SESSION_PHONE_CLIENT="Chrome"
 export CONFIG_SESSION_PHONE_NAME="Chrome"
 
+# 7b. Global Webhook for Built-in Gemini AI Gateway
+export WEBHOOK_GLOBAL_ENABLED="${WEBHOOK_GLOBAL_ENABLED:-true}"
+export WEBHOOK_GLOBAL_URL="${WEBHOOK_GLOBAL_URL:-http://127.0.0.1:${EXTERNAL_PORT}/internal/ai-webhook}"
+export WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS="${WEBHOOK_GLOBAL_WEBHOOK_BY_EVENTS:-false}"
+export WEBHOOK_EVENTS_MESSAGES_UPSERT="${WEBHOOK_EVENTS_MESSAGES_UPSERT:-true}"
+
 # 8. Apply Database Migrations (Prisma with Safe Fallback)
 echo "[-] Applying Evolution API database schema migrations..."
 set +e

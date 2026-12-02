@@ -206,6 +206,10 @@
         <i class="fa-solid fa-network-wired"></i>
         <span>Webhooks & Auto-reply</span>
       </button>
+      <button onclick="switchTab('ai')" id="tab-ai" class="tab-btn px-4 py-2.5 font-semibold text-sm border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
+        <i class="fa-solid fa-robot text-purple-500"></i>
+        <span>🤖 Gemini AI</span>
+      </button>
       <button onclick="switchTab('apidocs')" id="tab-apidocs" class="tab-btn px-4 py-2.5 font-semibold text-sm border-b-2 border-transparent text-slate-500 hover:text-slate-700 dark:text-slate-400 dark:hover:text-slate-200 flex items-center gap-2 whitespace-nowrap">
         <i class="fa-solid fa-book"></i>
         <span>📖 API Docs</span>
@@ -846,6 +850,121 @@
         </div>
 
         <pre id="webhookOutputPre" class="w-full text-xs font-mono bg-slate-950 text-emerald-400 p-4 rounded-xl overflow-x-auto whitespace-pre-wrap select-all">// Webhook inspection details will appear here...</pre>
+      </div>
+    </div>
+
+    <!-- ======================================================================= -->
+    <!-- TAB 4B: GEMINI AI PERSONA & SYMBOL AUTO-REPLY -->
+    <!-- ======================================================================= -->
+    <div id="content-ai" class="hidden space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        <!-- Left/Main Config Card -->
+        <div class="lg:col-span-2 bg-white dark:bg-slate-800/80 p-6 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-5">
+          <div class="flex items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-700 pb-4">
+            <div>
+              <h2 class="text-lg font-bold flex items-center gap-2">
+                <i class="fa-solid fa-robot text-purple-500"></i>
+                Gemini AI Auto-Reply & Persona
+              </h2>
+              <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                When an incoming WhatsApp message starts with your trigger symbol, Gemini replies using your custom persona.
+              </p>
+            </div>
+            <label class="inline-flex items-center gap-2 cursor-pointer select-none px-3 py-1.5 rounded-full bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-700">
+              <input type="checkbox" id="aiEnabled" class="rounded text-purple-600 focus:ring-purple-500">
+              <span class="text-xs font-bold">Enabled</span>
+            </label>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Trigger Symbol / Prefix *</label>
+              <input id="aiTriggerSymbol" type="text" placeholder="! or @ai or #" class="w-full text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-slate-900 dark:text-slate-100 outline-none font-mono">
+              <p class="text-[11px] text-slate-400 mt-1">Example: if set to <code>!</code>, sending <code>!hello</code> triggers Gemini.</p>
+            </div>
+
+            <div>
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Gemini Model</label>
+              <input id="aiModel" type="text" placeholder="gemini-flash-latest" class="w-full text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-slate-900 dark:text-slate-100 outline-none font-mono">
+              <p class="text-[11px] text-slate-400 mt-1">Default: <code>gemini-flash-latest</code></p>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 mb-1">Gemini API Key *</label>
+            <div class="flex gap-2">
+              <input id="aiApiKey" type="password" placeholder="Your X-goog-api-key" class="flex-1 text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-slate-900 dark:text-slate-100 outline-none font-mono">
+              <button type="button" onclick="toggleAiKeyVisibility()" class="px-3 py-2 rounded-lg text-xs font-semibold bg-slate-200 dark:bg-slate-700 hover:bg-slate-300 dark:hover:bg-slate-600 transition">
+                <i id="aiKeyEyeIcon" class="fa-solid fa-eye"></i>
+              </button>
+            </div>
+          </div>
+
+          <div>
+            <div class="flex items-center justify-between mb-1">
+              <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500">AI Persona / System Instruction</label>
+              <div class="flex flex-wrap gap-1.5">
+                <button type="button" onclick="applyPersonaPreset('assistant')" class="text-[11px] px-2 py-0.5 rounded bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 hover:opacity-80">Helpful Assistant</button>
+                <button type="button" onclick="applyPersonaPreset('friend')" class="text-[11px] px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:opacity-80">Casual Friend</button>
+                <button type="button" onclick="applyPersonaPreset('support')" class="text-[11px] px-2 py-0.5 rounded bg-sky-100 dark:bg-sky-950 text-sky-700 dark:text-sky-300 hover:opacity-80">Support Agent</button>
+              </div>
+            </div>
+            <textarea id="aiPersona" rows="4" placeholder="Describe how Gemini should behave and respond..." class="w-full text-sm rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-slate-900 dark:text-slate-100 outline-none"></textarea>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <input type="checkbox" id="aiAllowSelfTrigger" class="rounded text-purple-600">
+              <span>Allow self-chat trigger</span>
+            </label>
+            <label class="flex items-center gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700 cursor-pointer">
+              <input type="checkbox" id="aiIgnoreGroups" class="rounded text-purple-600">
+              <span>Ignore group chats</span>
+            </label>
+            <div class="flex items-center justify-between gap-2 p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-700">
+              <span>Memory msgs:</span>
+              <input id="aiMaxHistory" type="number" min="0" max="50" value="10" class="w-16 text-xs rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-800 px-2 py-1 text-center font-mono">
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-3 pt-2">
+            <div class="flex gap-2">
+              <button type="button" onclick="loadAiConfig()" class="text-xs font-semibold px-3.5 py-2 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-700 dark:hover:bg-slate-600 transition">
+                Reload
+              </button>
+              <button type="button" onclick="clearAiHistory()" class="text-xs font-semibold px-3.5 py-2 rounded-lg bg-amber-100 hover:bg-amber-200 dark:bg-amber-950/60 dark:hover:bg-amber-900/60 text-amber-800 dark:text-amber-300 transition">
+                Clear Chat Memory
+              </button>
+            </div>
+            <button type="button" onclick="saveAiConfig()" class="text-xs font-semibold px-5 py-2.5 rounded-lg bg-purple-600 hover:bg-purple-700 text-white shadow transition flex items-center gap-2">
+              <i class="fa-solid fa-floppy-disk"></i>
+              <span>Save AI Settings</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right Column: Test Gemini & Activity Log -->
+        <div class="space-y-6">
+          <div class="bg-white dark:bg-slate-800/80 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+            <h3 class="text-sm font-bold flex items-center gap-2">
+              <i class="fa-solid fa-flask text-emerald-500"></i>
+              Test Gemini Persona
+            </h3>
+            <textarea id="aiTestPrompt" rows="2" placeholder="Explain how AI works in a few words" class="w-full text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-slate-900 dark:text-slate-100 outline-none">Explain how AI works in a few words</textarea>
+            <button type="button" onclick="testGeminiAi()" id="btnTestAi" class="w-full text-xs font-semibold px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition">
+              Send Test Prompt to Gemini
+            </button>
+            <pre id="aiTestOutput" class="w-full text-xs font-mono bg-slate-950 text-emerald-300 p-3 rounded-xl overflow-x-auto whitespace-pre-wrap max-h-48">// Gemini reply will appear here...</pre>
+          </div>
+
+          <div class="bg-white dark:bg-slate-800/80 p-5 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-sm space-y-3">
+            <div class="flex items-center justify-between">
+              <h3 class="text-sm font-bold">Recent AI Activity</h3>
+              <button type="button" onclick="loadAiConfig()" class="text-[11px] font-semibold text-purple-600 dark:text-purple-400 hover:underline">Refresh</button>
+            </div>
+            <pre id="aiLogsOutput" class="w-full text-[11px] font-mono bg-slate-950 text-slate-300 p-3 rounded-xl overflow-x-auto whitespace-pre-wrap max-h-56">// Waiting for incoming symbol-triggered messages...</pre>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -2453,7 +2572,7 @@
               integration: 'WHATSAPP-BAILEYS',
               syncFullHistory: true,
               groupsIgnore: false,
-              alwaysOnline: true
+              alwaysOnline: false
             })
           }).catch(() => null);
 
@@ -2663,7 +2782,7 @@
             integration: 'WHATSAPP-BAILEYS',
             syncFullHistory: true,
             groupsIgnore: false,
-            alwaysOnline: true
+            alwaysOnline: false
           })
         }).catch(() => {});
 
@@ -3101,7 +3220,7 @@ sendWhatsApp();`;
     // 10. TAB NAVIGATION
     // -------------------------------------------------------------------------
     function switchTab(tabId) {
-      ['testsuite', 'instances', 'send', 'webhooks', 'apidocs', 'antiban', 'playground'].forEach(t => {
+      ['testsuite', 'instances', 'send', 'webhooks', 'ai', 'apidocs', 'antiban', 'playground'].forEach(t => {
         const content = document.getElementById(`content-${t}`);
         const btn = document.getElementById(`tab-${t}`);
         if (content) content.classList.toggle('hidden', t !== tabId);
@@ -3114,6 +3233,7 @@ sendWhatsApp();`;
         }
       });
       if (tabId === 'playground') updateCodeSnippet();
+      if (tabId === 'ai') loadAiConfig();
     }
 
     // -------------------------------------------------------------------------
@@ -3187,6 +3307,133 @@ sendWhatsApp();`;
       document.documentElement.classList.add('dark');
       const icon = document.getElementById('themeIcon');
       if (icon) icon.className = 'fa-solid fa-sun';
+    }
+
+    // -------------------------------------------------------------------------
+    // 13. GEMINI AI AUTO-REPLY & PERSONA CONTROLS
+    // -------------------------------------------------------------------------
+    function toggleAiKeyVisibility() {
+      const input = document.getElementById('aiApiKey');
+      const icon = document.getElementById('aiKeyEyeIcon');
+      if (input.type === 'password') {
+        input.type = 'text';
+        icon.className = 'fa-solid fa-eye-slash';
+      } else {
+        input.type = 'password';
+        icon.className = 'fa-solid fa-eye';
+      }
+    }
+
+    function applyPersonaPreset(preset) {
+      const presets = {
+        assistant: 'You are a helpful, friendly WhatsApp assistant. Keep your replies concise, clear, and conversational.',
+        friend: 'You are a warm, witty, casual friend chatting on WhatsApp. Reply naturally in short, friendly messages.',
+        support: 'You are a polite, professional customer support specialist. Answer clearly, ask clarifying questions when needed, and stay helpful.'
+      };
+      if (presets[preset]) {
+        document.getElementById('aiPersona').value = presets[preset];
+      }
+    }
+
+    async function loadAiConfig() {
+      const logsEl = document.getElementById('aiLogsOutput');
+      try {
+        const res = await fetch(`${config.serverUrl}/ai/config`, {
+          headers: { 'apikey': config.apiKey }
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        const c = data.config || {};
+        document.getElementById('aiEnabled').checked = Boolean(c.enabled);
+        document.getElementById('aiTriggerSymbol').value = c.triggerSymbol || '!';
+        document.getElementById('aiModel').value = c.model || 'gemini-flash-latest';
+        document.getElementById('aiApiKey').value = c.apiKey || '';
+        document.getElementById('aiPersona').value = c.persona || '';
+        document.getElementById('aiAllowSelfTrigger').checked = Boolean(c.allowSelfTrigger);
+        document.getElementById('aiIgnoreGroups').checked = Boolean(c.ignoreGroups);
+        document.getElementById('aiMaxHistory').value = c.maxHistoryMessages ?? 10;
+
+        const logs = data.logs || [];
+        logsEl.textContent = logs.length
+          ? logs.map(l => `[${l.time}] (${l.status}) ${l.from}: "${l.prompt}" -> ${l.reply || l.error}`).join('\n\n')
+          : '// No AI activity yet.';
+      } catch (err) {
+        if (logsEl) logsEl.textContent = `// Failed to load AI config: ${err.message}`;
+      }
+    }
+
+    async function saveAiConfig() {
+      const payload = {
+        enabled: document.getElementById('aiEnabled').checked,
+        triggerSymbol: document.getElementById('aiTriggerSymbol').value,
+        model: document.getElementById('aiModel').value.trim() || 'gemini-flash-latest',
+        apiKey: document.getElementById('aiApiKey').value.trim(),
+        persona: document.getElementById('aiPersona').value,
+        allowSelfTrigger: document.getElementById('aiAllowSelfTrigger').checked,
+        ignoreGroups: document.getElementById('aiIgnoreGroups').checked,
+        maxHistoryMessages: parseInt(document.getElementById('aiMaxHistory').value, 10) || 0
+      };
+      if (!payload.triggerSymbol) {
+        alert('Please enter a trigger symbol (e.g. ! or @ai).');
+        return;
+      }
+      if (!payload.apiKey) {
+        alert('Please enter your Gemini API key.');
+        return;
+      }
+      try {
+        const res = await fetch(`${config.serverUrl}/ai/config`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': config.apiKey },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        showToast('Gemini AI settings saved!', 'success');
+        loadAiConfig();
+      } catch (err) {
+        alert('Failed to save AI settings: ' + err.message);
+      }
+    }
+
+    async function testGeminiAi() {
+      const out = document.getElementById('aiTestOutput');
+      const btn = document.getElementById('btnTestAi');
+      const prompt = document.getElementById('aiTestPrompt').value.trim() || 'Explain how AI works in a few words';
+      out.textContent = 'Calling Gemini...';
+      btn.disabled = true;
+      try {
+        const res = await fetch(`${config.serverUrl}/ai/test`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'apikey': config.apiKey },
+          body: JSON.stringify({
+            prompt,
+            apiKey: document.getElementById('aiApiKey').value.trim(),
+            model: document.getElementById('aiModel').value.trim() || 'gemini-flash-latest',
+            persona: document.getElementById('aiPersona').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        out.textContent = data.reply;
+      } catch (err) {
+        out.textContent = 'Error: ' + err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    async function clearAiHistory() {
+      try {
+        const res = await fetch(`${config.serverUrl}/ai/clear-history`, {
+          method: 'POST',
+          headers: { 'apikey': config.apiKey }
+        });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        showToast('AI conversation memory cleared.', 'info');
+      } catch (err) {
+        alert('Failed to clear history: ' + err.message);
+      }
     }
   </script>
 </body>
