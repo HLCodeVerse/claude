@@ -6,7 +6,7 @@
 #   2. Zero-dependency Node.js Reverse Proxy Gateway (serves Test UI on /)
 #   3. Full Evolution WhatsApp API v2 engine
 # ==============================================================================
-FROM evoapicloud/evolution-api:v2.2.3
+FROM evoapicloud/evolution-api:v2.3.8
 
 # Switch to root to configure permissions, packages, and entrypoint
 USER root
