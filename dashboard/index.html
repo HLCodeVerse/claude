@@ -2574,7 +2574,7 @@
             method: 'DELETE',
             headers: { 'apikey': config.apiKey }
           }).catch(() => {});
-          await new Promise(r => setTimeout(r, 800));
+          await new Promise(r => setTimeout(r, 2500));
           const cRes = await fetch(`${config.serverUrl}/instance/create`, {
             method: 'POST',
             headers: { 'apikey': config.apiKey, 'Content-Type': 'application/json' },
@@ -2782,7 +2782,7 @@
         }).catch(() => {});
 
         // 3. Immediately recreate a fresh instance configured with full history sync
-        await new Promise(r => setTimeout(r, 800));
+        await new Promise(r => setTimeout(r, 2500));
         await fetch(`${config.serverUrl}/instance/create`, {
           method: 'POST',
           headers: {

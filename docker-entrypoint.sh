@@ -82,10 +82,14 @@ node -e "
 " 2>/dev/null || true
 
 # 7. WhatsApp Web Protocol & Baileys Settings (Prevents count: 0 and connection drops)
-if [ -z "$CONFIG_SESSION_PHONE_VERSION" ]; then
+if [ -n "$FORCE_WA_VERSION" ]; then
+  export CONFIG_SESSION_PHONE_VERSION="$FORCE_WA_VERSION"
+  export WEB_VERSION="$FORCE_WA_VERSION"
+  echo "[-] Using forced WhatsApp Web version: $CONFIG_SESSION_PHONE_VERSION"
+else
   LATEST_WA_VER=$(node -e "
     const https = require('https');
-    const req = https.get('https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/baileys-version.json', { timeout: 3000 }, (res) => {
+    const req = https.get('https://raw.githubusercontent.com/WhiskeySockets/Baileys/master/src/Defaults/baileys-version.json', { timeout: 5000 }, (res) => {
       let data = '';
       res.on('data', chunk => data += chunk);
       res.on('end', () => {
@@ -104,8 +108,8 @@ if [ -z "$CONFIG_SESSION_PHONE_VERSION" ]; then
     export WEB_VERSION="$LATEST_WA_VER"
     echo "[-] Auto-detected latest WhatsApp Web version: $CONFIG_SESSION_PHONE_VERSION"
   else
-    export CONFIG_SESSION_PHONE_VERSION="2.3000.1043857760"
-    export WEB_VERSION="2.3000.1043857760"
+    export CONFIG_SESSION_PHONE_VERSION="2.3000.1056491763"
+    export WEB_VERSION="2.3000.1056491763"
     echo "[-] Using fallback WhatsApp Web version: $CONFIG_SESSION_PHONE_VERSION"
   fi
 fi
