@@ -303,7 +303,7 @@ function cleanMediaPayload(rawBody) {
 // Global API key from environment
 const GLOBAL_API_KEY = process.env.AUTHENTICATION_API_KEY || 'evol_whatsapp_api_secret_key_2026';
 
-// Sets instance settings (alwaysOnline: false so phone notifications work, syncFullHistory: true)
+// Sets instance settings (alwaysOnline: false & syncFullHistory: false so mobile notifications always arrive reliably)
 function ensureInstanceSettings(instanceName) {
   if (!instanceName) return;
   const settingsPayload = JSON.stringify({
@@ -313,7 +313,7 @@ function ensureInstanceSettings(instanceName) {
     alwaysOnline: false,
     readMessages: false,
     readStatus: false,
-    syncFullHistory: true
+    syncFullHistory: false
   });
   const req = http.request({
     hostname: INTERNAL_HOST,
@@ -411,6 +411,7 @@ function ensureAllInstanceWebhooks() {
 
 // Tracks instances that user deliberately disconnected/unlinked to prevent keepalive loop collisions
 const disconnectedByUser = new Set();
+const lastReconnectAttemptMs = new Map();
 
 // Checks if instance is online, and if offline or non-existent, instantly brings it online
 function ensureInstanceOnline(instanceName, callback) {
@@ -485,6 +486,18 @@ function ensureInstanceOnline(instanceName, callback) {
           if (callback) callback(false);
           return;
         }
+        if (state === 'connecting') {
+          // Never interrupt an active QR / 8-digit pairing handshake!
+          if (callback) callback(false);
+          return;
+        }
+        const now = Date.now();
+        const lastTry = lastReconnectAttemptMs.get(instanceName) || 0;
+        if (now - lastTry < 45_000) {
+          if (callback) callback(false);
+          return;
+        }
+        lastReconnectAttemptMs.set(instanceName, now);
         console.log(`[Gateway Auto-Revive] Instance "${instanceName}" is "${state}". Reconnecting socket...`);
         const connReq = http.request({
           hostname: INTERNAL_HOST,
