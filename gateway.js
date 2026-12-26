@@ -1186,6 +1186,51 @@ const server = http.createServer((req, res) => {
     return sendJson(res, 200, { ok: true });
   }
 
+  if (normPath === '/otp/send' && req.method === 'POST') {
+    if (!isAuthorized(req)) return sendJson(res, 401, { error: 'Unauthorized' });
+    readJsonBody(req)
+      .then(async (body) => {
+        const rawNumber = String(body.number || body.phone || '').replace(/\D/g, '');
+        const normalizedNumber = rawNumber.length === 10 ? `91${rawNumber}` : rawNumber;
+        if (normalizedNumber.length < 10 || normalizedNumber.length > 15) {
+          return sendJson(res, 400, { ok: false, error: 'Valid phone number is required' });
+        }
+        const instanceName = String(body.instance || process.env.OTP_INSTANCE_NAME || 'hl').trim();
+        const brand = String(body.brand || 'Quiki').trim();
+        const otp = String(body.otp || '').trim();
+        const expiresMin = Number(body.expires_minutes || 10);
+        const messageText = String(body.text || '').trim() || [
+          `🔐 *${brand} Verification Code*`,
+          '',
+          `Your one-time verification code is: *${otp}*`,
+          '',
+          `⏱️ Valid for *${expiresMin} minutes*.`,
+          '🛡️ Never share this code with anyone for your security.'
+        ].join('\n');
+        try {
+          const result = await sendWhatsAppText(instanceName, normalizedNumber, messageText);
+          return sendJson(res, 200, { ok: true, instance: instanceName, number: normalizedNumber, result });
+        } catch (err) {
+          // Attempt auto-revive once if session was asleep
+          return ensureInstanceOnline(instanceName, async () => {
+            try {
+              const retryRes = await sendWhatsAppText(instanceName, normalizedNumber, messageText);
+              return sendJson(res, 200, { ok: true, instance: instanceName, number: normalizedNumber, result: retryRes });
+            } catch (retryErr) {
+              return sendJson(res, 503, {
+                ok: false,
+                error: 'WhatsApp Session Offline',
+                message: retryErr.message,
+                instance: instanceName
+              });
+            }
+          });
+        }
+      })
+      .catch((err) => sendJson(res, 400, { ok: false, error: err.message }));
+    return;
+  }
+
   // 3. Root Route: /
   if (normPath === '' || normPath === '/') {
     const accept = (req.headers['accept'] || '').toLowerCase();

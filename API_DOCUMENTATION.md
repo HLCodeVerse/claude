@@ -55,6 +55,24 @@ Deliver a text message to any international WhatsApp number.
 
 ---
 
+### 1b. Send Formatted OTP (Quick Helper)
+Send a formatted verification OTP to any WhatsApp number (auto-prepends `91` for 10-digit Indian numbers and auto-revives offline sessions).
+
+- **Method:** `POST`
+- **Endpoint:** `/otp/send`
+- **Request Body:**
+```json
+{
+  "number": "919876543210",
+  "otp": "482910",
+  "brand": "Quiki",
+  "expires_minutes": 10,
+  "instance": "hl"
+}
+```
+
+---
+
 ### 2. Send Media (Image, PDF, Video)
 Send images, documents (PDF, Docx), or videos via URL or base64.
 
